@@ -1,0 +1,344 @@
+# .clinerules - Kafka Demo Project Intelligence
+
+## Project Overview
+Đây là một demo project về Apache Kafka với complete monitoring stack, bao gồm Prometheus, Grafana, Tempo và OpenTelemetry integration. Dự án sử dụng KRaft mode (không cần Zookeeper) và được containerized bằng Docker Compose.
+
+## Critical Implementation Paths
+
+### 1. Kafka Configuration Pattern
+**Pattern**: KRaft Mode Single Node Setup
+- **Location**: `docker-compose.yaml` - kafka-broker service
+- **Key Insight**: Sử dụng 3 listeners riêng biệt (PLAINTEXT:9092, CONTROLLER:9093, INTERNAL:29092)
+- **Why It Matters**: INTERNAL listener cho inter-container communication, PLAINTEXT cho external access
+- **Port Mapping**: 
+  - 9092: External Kafka access
+  - 7071: JMX metrics export
+  - 29092: Internal container network
+
+### 2. Telemetry Integration Pattern
+**Pattern**: Centralized Telemetry Configuration
+- **Location**: `code-demo/telemetry-config.js` và `code/shared/telemetry.js`
+- **Components**:
+  - OpenTelemetry SDK với auto-instrumentation
+  - Prometheus metrics với prom-client
+  - Tempo OTLP gRPC exporter
+- **Key Insight**: Telemetry được initialized TRƯỚC khi import application code
+- **Critical**: `require('./telemetry')` phải là dòng đầu tiên trong producer.js và consumer.js
+
+### 3. Application Structure Pattern
+**Pattern**: Dual Directory Structure
+- **code-demo/**: Reference implementation với best practices
+- **code/**: Working implementation với variations
+- **Key Difference**: 
+  - `code-demo/` có shared telemetry module
+  - `code/` có individual telemetry per service
+- **When to Use**: 
+  - Use `code-demo/` patterns cho new features
+  - `code/` cho experimentation và testing
+
+### 4. Metrics Exposure Pattern
+**Pattern**: Express.js Endpoints với Prometheus
+- **Producer Metrics**: Port 3001 `/metrics`
+- **Consumer Metrics**: Port 3002 `/metrics`
+- **Custom Metrics Naming**:
+  ```
+  kafka_producer_messages_total{topic, message_type, status}
+  kafka_consumer_messages_total{topic, message_type, status}
+  kafka_producer_send_duration_seconds
+  kafka_consumer_processing_duration_seconds
+  ```
+- **Best Practice**: Always include labels (topic, message_type, status) cho granular filtering
+
+### 5. Docker Network Pattern
+**Pattern**: Bridge Network với Service Discovery
+- **Network Name**: `kafka-network`
+- **Service Resolution**: Use service names (kafka-broker, tempo, prometheus)
+- **Host Access**: Use `host.docker.internal` cho accessing host services từ containers
+- **Critical**: Prometheus scrapes using `host.docker.internal:3001` và `host.docker.internal:3002`
+
+## User Preferences and Workflow
+
+### Documentation Language
+- **Preference**: Tiếng Việt cho all documentation
+- **Exception**: Code comments và technical terms giữ nguyên English
+- **Memory Bank**: All files in Vietnamese except technical keywords
+
+### Project Organization
+- **Memory Bank**: Maintain 6 core files structure
+  - projectbrief.md - Foundation
+  - productContext.md - Business context
+  - systemPatterns.md - Architecture
+  - techContext.md - Technical details
+  - activeContext.md - Current work
+  - progress.md - Status tracking
+
+### Development Workflow
+1. Always read Memory Bank files at start of session
+2. Update activeContext.md và progress.md regularly
+3. Document patterns discovered trong .clinerules
+4. Use Vietnamese for communication
+
+## Project-Specific Patterns
+
+### Kafka Message Flow
+```
+Producer → Kafka Broker → Consumer
+    ↓          ↓             ↓
+  Span       Topic          Span
+    ↓          ↓             ↓
+  Tempo ← Trace Context → Tempo
+```
+
+### Observability Stack Integration
+- **Metrics Flow**: App → Prometheus → Grafana
+- **Traces Flow**: App → Tempo (gRPC 4317) → Grafana
+- **JMX Metrics**: Kafka → JMX Exporter (9308) → Prometheus
+
+### Port Allocation Strategy
+- **Core Services**: 
+  - Kafka: 9092 (external), 29092 (internal)
+  - Grafana: 3000
+  - Prometheus: 9090
+- **Application Services**:
+  - Producer: 3001 (metrics)
+  - Consumer: 3002 (metrics)
+- **Monitoring Services**:
+  - Tempo: 3200 (query), 4317 (gRPC), 4318 (HTTP)
+  - JMX Exporter: 9308
+  - Kafka JMX: 7071
+
+## Known Challenges and Solutions
+
+### Challenge 1: Docker Resource Requirements
+**Issue**: Full stack requires significant memory (4GB+ recommended)
+**Solution**: 
+- Start services selectively nếu resource limited
+- Monitor with `docker stats`
+- Optimize heap sizes nếu cần
+
+### Challenge 2: Port Conflicts
+**Issue**: Multiple services có thể conflict với existing services
+**Solution**: 
+- Check ports trước khi start: `netstat -ano | findstr :<PORT>`
+- Modify port mappings trong docker-compose.yaml nếu cần
+- Document custom port changes
+
+### Challenge 3: Telemetry Initialization Order
+**Issue**: OpenTelemetry phải init trước application code
+**Solution**: 
+- Always `require('./telemetry')` at the top
+- Validate với console logs
+- Check Tempo collector receiving traces
+
+### Challenge 4: Consumer Group Coordination
+**Issue**: Multiple consumer instances cần proper group coordination
+**Solution**: 
+- Use unique consumer group IDs
+- Configure proper partition assignment
+- Monitor consumer lag metrics
+
+## Tool Usage Patterns
+
+### Docker Compose Commands
+```bash
+# Start full stack
+docker-compose up -d
+
+# View logs
+docker-compose logs -f [service-name]
+
+# Stop all services
+docker-compose down
+
+# Remove volumes (clean slate)
+docker-compose down -v
+```
+
+### Kafka Management
+```bash
+# List topics
+docker exec kafka-broker kafka-topics --bootstrap-server localhost:9092 --list
+
+# Describe topic
+docker exec kafka-broker kafka-topics --bootstrap-server localhost:9092 --describe --topic demo-messages
+
+# Consumer groups
+docker exec kafka-broker kafka-consumer-groups --bootstrap-server localhost:9092 --list
+```
+
+### Testing Endpoints
+```bash
+# Producer metrics
+curl http://localhost:3001/metrics
+
+# Consumer metrics
+curl http://localhost:3002/metrics
+
+# Prometheus targets
+curl http://localhost:9090/api/v1/targets
+
+# Tempo health
+curl http://localhost:3200/ready
+```
+
+## Evolution of Project Decisions
+
+### Decision History
+
+#### 1. KRaft Mode Selection
+- **When**: Project inception
+- **Why**: Simplified deployment, modern architecture
+- **Impact**: No Zookeeper dependency, easier maintenance
+- **Trade-off**: Single node setup (demo purposes)
+
+#### 2. Separate Telemetry Modules
+- **When**: During code organization
+- **Why**: Flexibility vs. consistency trade-off
+- **Impact**: 
+  - `code-demo/shared/telemetry.js` - centralized
+  - `code/*/telemetry.js` - per-service customization
+- **Learning**: Both patterns valid for different use cases
+
+#### 3. Multiple Consumer Implementations
+- **When**: Testing different consumption patterns
+- **Why**: Demonstrate various Kafka consumer patterns
+- **Impact**: 
+  - `code/consumer/` - standard consumer
+  - `code/consumer-rep/` - consumer with replication/error handling
+- **Best Practice**: Use consumer-rep pattern for production
+
+#### 4. Prometheus Scraping Strategy
+- **When**: Monitoring setup
+- **Why**: Pull-based metrics collection
+- **Impact**: Apps expose metrics, Prometheus scrapes
+- **Configuration**: 15-second scrape interval in prometheus.yml
+
+## Dependencies and Version Management
+
+### Critical Dependencies
+```json
+{
+  "kafkajs": "^2.2.4",           // Stable Kafka client
+  "@opentelemetry/sdk-node": "^0.208.0",
+  "prom-client": "^15.1.3",       // Prometheus metrics
+  "express": "^4.18.2"            // HTTP server
+}
+```
+
+### Version Pinning Strategy
+- **Kafka Image**: `apache/kafka:latest` - consider pinning cho production
+- **Monitoring Stack**: `latest` tags acceptable cho demo
+- **Node Dependencies**: Caret (^) ranges cho flexibility
+
+### Upgrade Considerations
+- Test telemetry compatibility khi upgrade OpenTelemetry
+- Verify Kafka protocol compatibility
+- Check Prometheus metric format changes
+
+## Testing and Validation Patterns
+
+### Quick Validation Checklist
+1. ✅ All containers running: `docker-compose ps`
+2. ✅ Kafka accessible: List topics command
+3. ✅ Producer metrics available: `curl localhost:3001/metrics`
+4. ✅ Consumer metrics available: `curl localhost:3002/metrics`
+5. ✅ Prometheus targets UP: Check http://localhost:9090/targets
+6. ✅ Grafana accessible: http://localhost:3000
+7. ✅ Tempo receiving traces: Check Grafana Explore
+
+### Integration Testing Flow
+1. Start full stack
+2. Run producer in stream mode
+3. Verify consumer receives messages
+4. Check metrics in Prometheus
+5. Verify traces in Tempo/Grafana
+6. Validate end-to-end latency
+
+## Security Considerations (Future)
+
+### Current State: Development Mode
+- No authentication on any service
+- Plain text communication
+- Anonymous Grafana access
+- Open network policies
+
+### Production Recommendations
+- Enable SASL/SSL for Kafka
+- Add authentication to monitoring services
+- Implement network segmentation
+- Use secrets management for credentials
+- Enable TLS for all communication
+
+## Performance Optimization Notes
+
+### Current Configuration
+- Single Kafka broker (demo)
+- 3 partitions default
+- Replication factor: 1
+- No compression configured
+
+### Optimization Opportunities
+- Enable compression (snappy/lz4)
+- Tune batch sizes and linger times
+- Optimize consumer fetch settings
+- Configure appropriate retention policies
+- Monitor and adjust heap sizes
+
+## Common Troubleshooting Scenarios
+
+### Scenario 1: Kafka Won't Start
+**Symptoms**: kafka-broker container exits immediately
+**Common Causes**: 
+- Port 9092 already in use
+- Insufficient memory
+- Volume permission issues
+**Solution**: Check logs, verify ports, ensure Docker has enough resources
+
+### Scenario 2: No Metrics in Prometheus
+**Symptoms**: Targets showing DOWN in Prometheus
+**Common Causes**:
+- Application not exposing metrics endpoint
+- Network connectivity issues
+- Incorrect target configuration
+**Solution**: Verify metrics endpoint, check prometheus.yml configuration
+
+### Scenario 3: No Traces in Tempo
+**Symptoms**: Traces not appearing in Grafana
+**Common Causes**:
+- Telemetry not initialized properly
+- OTLP endpoint incorrect
+- Sampling rate too low
+**Solution**: Check application logs, verify Tempo endpoint, review sampling config
+
+### Scenario 4: Consumer Lag Growing
+**Symptoms**: Messages accumulating, not being processed
+**Common Causes**:
+- Consumer processing too slow
+- Consumer not running
+- Partition assignment issues
+**Solution**: Check consumer logs, monitor processing duration, verify consumer group
+
+## Key Learnings and Insights
+
+### Architecture Insights
+1. **Observability First**: Monitoring integrated from start, not retrofitted
+2. **Containerization Benefits**: Entire stack in Docker simplifies deployment
+3. **KRaft Advantages**: Simpler than Zookeeper-based setup
+4. **Telemetry Patterns**: Auto-instrumentation reduces boilerplate
+
+### Code Organization Insights
+1. **Dual Structure Value**: Having reference (code-demo) và working (code) helps learning
+2. **Shared vs Individual**: Both telemetry patterns có use cases
+3. **Express Integration**: Simple HTTP endpoints useful cho health checks và metrics
+
+### Operational Insights
+1. **Resource Planning**: Full observability stack needs adequate resources
+2. **Port Management**: Clear port allocation prevents conflicts
+3. **Service Discovery**: Docker DNS makes inter-service communication simple
+4. **Volume Management**: Persistent storage cho Kafka data important
+
+---
+
+**Last Updated**: 2025-12-12 03:45 PM UTC+7
+**Maintained By**: Cline AI Assistant
+**Purpose**: Capture project intelligence for effective development across sessions
