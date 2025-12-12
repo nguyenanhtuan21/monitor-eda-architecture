@@ -1,0 +1,29 @@
+
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  # 1. Lấy metrics hệ thống Kafka (JMX)
+  - job_name: 'kafka-jmx'
+    static_configs:
+      - targets: ['kafka-broker:7071']
+
+  # 2. Lấy metrics Kafka Business (Lag, Offset)
+  - job_name: 'kafka-exporter'
+    static_configs:
+      - targets: ['kafka-exporter:9308']
+
+  # 3. Lấy metrics từ Producer Nodejs (Chạy ngoài Docker)
+  - job_name: 'producer-app'
+    static_configs:
+      - targets: ['host.docker.internal:3001']
+
+  # 4. Lấy metrics từ Consumer Nodejs (Chạy ngoài Docker)
+  - job_name: 'consumer-app'
+    static_configs:
+      - targets: ['host.docker.internal:3002']
+
+  # 5. Lấy metrics từ Consumer Nodejs Replication
+  - job_name: 'consumer-rep-app'
+    static_configs:
+      - targets: ['host.docker.internal:3003']

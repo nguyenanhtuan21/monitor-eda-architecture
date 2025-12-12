@@ -1,0 +1,14 @@
+
+lowercaseOutputName: true
+lowercaseOutputLabelNames: true
+rules:
+  - pattern : kafka.controller<type=(ControllerChannelManager), name=(QueueSize)><>(Value)
+    name: kafka_controller_$1_$2_$3
+  - pattern : kafka.server<type=(BrokerTopicMetrics), name=(BytesInPerSec|BytesOutPerSec|MessagesInPerSec|TotalProduceRequestsPerSec), topic=(.+)><>(Count)
+    name: kafka_server_$1_$2_total
+    labels:
+      topic: "$3"
+  - pattern : kafka.server<type=(ReplicaManager), name=(.+|UnderReplicatedPartitions)><>(Value)
+    name: kafka_server_$1_$2
+  - pattern : java.lang<type=(.+), name=(.+)><>(.+)
+    name: java_lang_$1_$2_$3

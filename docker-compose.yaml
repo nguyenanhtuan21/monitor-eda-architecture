@@ -1,0 +1,95 @@
+
+version: '3.8'
+
+services:
+  # --- KAFKA CORE (KRaft Mode) ---
+  kafka:
+    image: apache/kafka:latest
+    container_name: kafka-broker
+    ports:
+      - "9092:9092"   # Port cho Client bên ngoài (Nodejs App)
+      - "7071:7071"   # Port cho JMX Metrics
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # Listener: EXTERNAL (cho máy host), CONTROLLER (nội bộ), INTERNAL (cho container khác)
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,INTERNAL://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,INTERNAL://kafka-broker:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,INTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      # Cấu hình JMX Agent gắn vào Kafka khi khởi động
+      KAFKA_OPTS: "-javaagent:/usr/share/jmx_exporter/jmx_prometheus_javaagent.jar=7071:/usr/share/jmx_exporter/kafka-jmx-config.yml"
+    volumes:
+      - ./jmx-exporter:/usr/share/jmx_exporter  # Mount thư mục chứa jar và config vào
+      - ./kafka/data:/var/lib/kafka/data
+    networks:
+      - kafka-network
+    restart: unless-stopped
+
+  # --- OBSERVABILITY STACK ---
+
+  # 1. Kafka Exporter (Lấy Lag, Offset)
+  kafka-exporter:
+    image: danielqsj/kafka-exporter
+    command: ["--kafka.server=kafka-broker:29092"]
+    ports:
+      - "9308:9308"
+    depends_on:
+      - kafka
+    networks:
+      - kafka-network
+
+  # 2. Prometheus (Lưu trữ Metrics)
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    # --- THÊM PHẦN NÀY ---
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-remote-write-receiver 
+    # ---------------------
+    ports:
+      - "9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # Để Prometheus trong Docker gọi được Nodejs bên ngoài
+    networks:
+      - kafka-network
+
+  # 3. Tempo (Lưu trữ Tracing)
+  tempo:
+    image: grafana/tempo:latest
+    command: [ "-config.file=/etc/tempo.yaml" ]
+    volumes:
+      - ./tempo.yaml:/etc/tempo.yaml
+    ports:
+      - "3200:3200"   # Tempo query
+      - "4317:4317"   # OTLP gRPC (Nodejs bắn trace vào đây)
+      - "4318:4318"   # OTLP HTTP
+    networks:
+      - kafka-network
+
+  # 4. Grafana (Giao diện Dashboard)
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+      - tempo
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+    networks:
+      - kafka-network
+
+networks:
+  kafka-network:
+    driver: bridge

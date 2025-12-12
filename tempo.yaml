@@ -1,0 +1,33 @@
+server:
+  http_listen_port: 3200
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: "0.0.0.0:4317"
+        http:
+          endpoint: "0.0.0.0:4318"
+
+# --- PHẦN 1: KÍCH HOẠT TÍNH NĂNG ---
+overrides:
+  # Bật service-graphs và span-metrics
+  metrics_generator_processors: [service-graphs, span-metrics]
+
+# --- PHẦN 2: CẤU HÌNH METRICS GENERATOR ---
+metrics_generator:
+  storage:
+    path: /tmp/tempo/generator/wal
+    remote_write:
+      # QUAN TRỌNG: Thay đổi địa chỉ này thành địa chỉ Prometheus của bạn
+      - url: http://prometheus:9090/api/v1/write 
+        send_exemplars: true # Giúp liên kết từ Metrics quay lại Trace
+
+storage:
+  trace:
+    backend: local
+    local:
+      path: /tmp/tempo/blocks
+    wal:
+      path: /tmp/tempo/wal
