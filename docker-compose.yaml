@@ -43,6 +43,7 @@ services:
       - kafka
     networks:
       - kafka-network
+    restart: unless-stopped
 
   # 2. Prometheus (Lưu trữ Metrics)
   prometheus:
