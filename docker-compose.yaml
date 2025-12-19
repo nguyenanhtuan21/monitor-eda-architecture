@@ -1,10 +1,8 @@
 
-version: '3.8'
-
 services:
   # --- KAFKA CORE (KRaft Mode) ---
   kafka:
-    image: apache/kafka:latest
+    image: apache/kafka:3.7.0
     container_name: kafka-broker
     ports:
       - "9092:9092"   # Port cho Client bên ngoài (Nodejs App)
@@ -16,7 +14,7 @@ services:
       KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,INTERNAL://0.0.0.0:29092
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,INTERNAL://kafka-broker:29092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,INTERNAL:PLAINTEXT
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-broker:9093
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
@@ -63,7 +61,27 @@ services:
     networks:
       - kafka-network
 
-  # 3. Tempo (Lưu trữ Tracing)
+  # 3. OpenTelemetry Collector (Central Hub cho Logs, Traces, Metrics)
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: otel-collector
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otel-collector-config.yaml
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+      - "8888:8888"   # Prometheus metrics (collector itself)
+      - "13133:13133" # Health check
+    depends_on:
+      - loki
+      - tempo
+      - prometheus
+    networks:
+      - kafka-network
+    restart: unless-stopped
+
+  # 4. Tempo (Lưu trữ Tracing)
   tempo:
     image: grafana/tempo:latest
     command: [ "-config.file=/etc/tempo.yaml" ]
@@ -71,8 +89,6 @@ services:
       - ./tempo.yaml:/etc/tempo.yaml
     ports:
       - "3200:3200"   # Tempo query
-      - "4317:4317"   # OTLP gRPC (Nodejs bắn trace vào đây)
-      - "4318:4318"   # OTLP HTTP
     networks:
       - kafka-network
 
@@ -84,11 +100,28 @@ services:
     depends_on:
       - prometheus
       - tempo
+      - loki
     environment:
       - GF_AUTH_ANONYMOUS_ENABLED=true
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+    volumes:
+      - ./grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml
     networks:
       - kafka-network
+
+  # 5. Loki (Log Aggregation)
+  loki:
+    image: grafana/loki:latest
+    container_name: loki
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/loki-config.yaml
+    volumes:
+      - ./loki-config.yaml:/etc/loki/loki-config.yaml
+    networks:
+      - kafka-network
+    restart: unless-stopped
+
 
 networks:
   kafka-network:

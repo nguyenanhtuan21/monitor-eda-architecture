@@ -7,6 +7,28 @@ const { metrics } = require('@opentelemetry/api');
 const { SemanticAttributes } = require('@opentelemetry/semantic-conventions');
 const promClient = require('prom-client');
 
+// Structured logging helper
+const logStructured = (level, message, additionalData = {}) => {
+  const activeSpan = trace.getActiveSpan();
+  const spanContext = activeSpan ? activeSpan.spanContext() : null;
+  
+  const logEntry = {
+    timestamp: new Date().toISOString(),
+    level: level.toUpperCase(),
+    service: 'kafka-consumer',
+    message: message,
+    ...additionalData
+  };
+  
+  // Add trace context if available
+  if (spanContext && spanContext.traceId) {
+    logEntry.trace_id = spanContext.traceId;
+    logEntry.span_id = spanContext.spanId;
+  }
+  
+  console.log(JSON.stringify(logEntry));
+};
+
 // Cấu hình Kafka
 const kafka = new Kafka({
   clientId: 'demo-consumer',
@@ -195,6 +217,19 @@ const processMessage = async (message, topic = null, partition = null) => {
       message_type: messageType 
     });
 
+    // Structured log
+    logStructured('info', 'Message processed successfully', {
+      topic: topic || 'unknown',
+      partition: partition,
+      offset: message.offset,
+      message_type: messageType,
+      message_key: message.key?.toString(),
+      message_id: messageData.id,
+      duration_ms: duration,
+      status: 'success',
+      payload_size_bytes: JSON.stringify(message.value).length
+    });
+
     span.setStatus({ code: 1 });
     return true;
 
@@ -214,6 +249,20 @@ const processMessage = async (message, topic = null, partition = null) => {
 
     span.recordException(error);
     span.setStatus({ code: 2, message: error.message });
+    
+    // Structured error log
+    logStructured('error', 'Failed to process message', {
+      topic: topic || 'unknown',
+      partition: partition,
+      offset: message.offset,
+      message_key: message.key?.toString(),
+      duration_ms: duration,
+      status: 'error',
+      error_message: error.message,
+      error_name: error.name,
+      error_stack: error.stack,
+      raw_message: message.value.toString()
+    });
     
     console.error('❌ Lỗi khi xử lý message:', error);
     console.log('Raw message:', message.value.toString());

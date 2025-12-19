@@ -30,12 +30,17 @@ Hệ thống Kafka demo với tích hợp monitoring hoàn chỉnh bao gồm Pro
 │         └────────────────────┼────────────────────┘            │
 │                              │                                │
 │  ┌─────────────────────────────────────────────────────────────┐ │
-│  │                    MONITORING STACK                        │ │
+│  │              FULL OBSERVABILITY STACK                      │ │
 │  │                                                             │ │
-│  │ ┌─────────────┐ ┌─────────────┐ ┌─────────────┐ ┌─────────┐ │ │
-│  │ │ Prometheus  │ │   Grafana   │ │    Tempo    │ │JMX Exp  │ │ │
-│  │ │   (Metrics) │ │ (Dashboard) │ │  (Traces)   │ │(Metrics)│ │ │
-│  │ └─────────────┘ └─────────────┘ └─────────────┘ └─────────┘ │ │
+│  │ ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌────┐ │ │
+│  │ │Prometheus│ │ Grafana  │ │  Tempo   │ │   Loki   │ │JMX │ │ │
+│  │ │ (Metrics)│ │(Dashbrd) │ │ (Traces) │ │  (Logs)  │ │Exp │ │ │
+│  │ └──────────┘ └──────────┘ └──────────┘ └──────────┘ └────┘ │ │
+│  │      ▲            ▲            ▲            ▲          ▲    │ │
+│  │      │            │            │            │          │    │ │
+│  │      └────────────┴────────────┴────────────┴──────────┘    │ │
+│  │                   Complete Observability:                   │ │
+│  │           📊 Metrics  🔍 Traces  📝 Logs (NEW!)            │ │
 │  └─────────────────────────────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────────┘
 ```
@@ -96,6 +101,8 @@ npm run telemetry
 - **Prometheus**: Metrics collection tại port `9090`
 - **Grafana**: Visualization dashboard tại port `3000`
 - **Tempo**: Distributed tracing tại port `3200`
+- **Loki**: Log aggregation tại port `3100` ✨ **NEW!**
+- **Promtail**: Log shipper tại port `9080` ✨ **NEW!**
 - **JMX Exporter**: Kafka metrics tại port `9308`
 
 ### Applications
@@ -395,10 +402,42 @@ docker-compose up -d
 
 ## 📚 Documentation
 
+- **Loki Integration Guide**: `LOKI-GUIDE.md` ✨ **NEW!** - Complete guide cho log aggregation
 - **Telemetry Guide**: `code-demo/README-TELEMETRY.md`
 - **Producer Documentation**: `code-demo/producer/README.md`
 - **Consumer Documentation**: `code-demo/consumer/README.md`
 - **Telemetry Config**: `code-demo/telemetry-config.js`
+
+### 📝 Logs & Observability (NEW!)
+
+Hệ thống giờ đã có **complete observability** với centralized logging:
+
+**Accessing Logs**:
+1. Mở Grafana: http://localhost:3000
+2. Navigate to **Explore**
+3. Select **Loki** datasource
+4. Query logs bằng LogQL
+
+**Quick LogQL Examples**:
+```logql
+# All producer logs
+{service="kafka-producer"}
+
+# Error logs only
+{service="kafka-consumer"} | json | level="ERROR"
+
+# Logs for specific trace
+{service="kafka-producer"} | json | trace_id="<TRACE_ID>"
+```
+
+**Features**:
+- ✅ Structured JSON logging với trace correlation
+- ✅ 7-day log retention
+- ✅ Log-to-trace navigation (click trace_id → view trace)
+- ✅ LogQL queries cho advanced filtering
+- ✅ Automatic Docker log aggregation via Promtail
+
+**Xem chi tiết**: `LOKI-GUIDE.md` cho comprehensive documentation
 
 ## 🔗 Useful Links
 

@@ -10,20 +10,6 @@ distributor:
         http:
           endpoint: "0.0.0.0:4318"
 
-# --- PHẦN 1: KÍCH HOẠT TÍNH NĂNG ---
-overrides:
-  # Bật service-graphs và span-metrics
-  metrics_generator_processors: [service-graphs, span-metrics]
-
-# --- PHẦN 2: CẤU HÌNH METRICS GENERATOR ---
-metrics_generator:
-  storage:
-    path: /tmp/tempo/generator/wal
-    remote_write:
-      # QUAN TRỌNG: Thay đổi địa chỉ này thành địa chỉ Prometheus của bạn
-      - url: http://prometheus:9090/api/v1/write 
-        send_exemplars: true # Giúp liên kết từ Metrics quay lại Trace
-
 storage:
   trace:
     backend: local
@@ -31,3 +17,10 @@ storage:
       path: /tmp/tempo/blocks
     wal:
       path: /tmp/tempo/wal
+
+metrics_generator:
+  storage:
+    path: /tmp/tempo/generator/wal
+  registry:
+    external_labels:
+      source: tempo

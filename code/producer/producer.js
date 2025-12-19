@@ -7,10 +7,39 @@ const { metrics } = require('@opentelemetry/api');
 const { SemanticAttributes } = require('@opentelemetry/semantic-conventions');
 const promClient = require('prom-client');
 
+// Structured logging helper
+const logStructured = (level, message, additionalData = {}) => {
+  const activeSpan = trace.getActiveSpan();
+  const spanContext = activeSpan ? activeSpan.spanContext() : null;
+  
+  const logEntry = {
+    timestamp: new Date().toISOString(),
+    level: level.toUpperCase(),
+    service: 'kafka-producer',
+    message: message,
+    ...additionalData
+  };
+  
+  // Add trace context if available
+  if (spanContext && spanContext.traceId) {
+    logEntry.trace_id = spanContext.traceId;
+    logEntry.span_id = spanContext.spanId;
+  }
+  
+  console.log(JSON.stringify(logEntry));
+};
+
 // Cấu hình Kafka
 const kafka = new Kafka({
   clientId: 'demo-producer',
   brokers: ['localhost:9092'], // Kết nối đến Kafka container
+  connectionTimeout: 10000,
+  requestTimeout: 30000,
+  retry: {
+    retries: 8,
+    initialRetryTime: 300,
+    maxRetryTime: 30000
+  }
 });
 
 // Tạo producer
@@ -90,9 +119,6 @@ const sendMessageWithTelemetry = async (message, messageType = 'unknown') => {
   const startTime = Date.now();
   
   try {
-    await producer.connect();
-    kafkaProducerConnectionStatus.set(1);
-
     const result = await producer.send({
       topic: TOPIC_NAME,
       messages: [message],
@@ -122,6 +148,16 @@ const sendMessageWithTelemetry = async (message, messageType = 'unknown') => {
       'kafka.producer.result.topic_partitions': Object.keys(result).length,
     });
 
+    // Structured log
+    logStructured('info', 'Message sent successfully', {
+      topic: TOPIC_NAME,
+      message_type: messageType,
+      message_key: message.key,
+      duration_ms: duration * 1000,
+      status: 'success',
+      payload_size_bytes: JSON.stringify(message.value).length
+    });
+
     console.log(`📤 Đã gửi ${messageType} message thành công!`);
     return result;
 
@@ -139,11 +175,22 @@ const sendMessageWithTelemetry = async (message, messageType = 'unknown') => {
     span.recordException(error);
     span.setStatus({ code: 2, message: error.message });
     
+    // Structured error log
+    logStructured('error', 'Failed to send message', {
+      topic: TOPIC_NAME,
+      message_type: messageType,
+      message_key: message.key,
+      duration_ms: duration * 1000,
+      status: 'error',
+      error_message: error.message,
+      error_name: error.name,
+      error_stack: error.stack
+    });
+    
     console.error(`❌ Lỗi khi gửi ${messageType} message:`, error);
     throw error;
   } finally {
     span.end();
-    kafkaProducerConnectionStatus.set(0);
   }
 };
 
@@ -153,6 +200,11 @@ const runProducer = async () => {
   const span = tracer.startSpan('producer.runProducer');
 
   try {
+    console.log('🔌 Đang kết nối tới Kafka...');
+    await producer.connect();
+    kafkaProducerConnectionStatus.set(1);
+    console.log('✅ Đã kết nối tới Kafka thành công!');
+    
     console.log('🚀 Bắt đầu gửi demo messages...');
     
     // Gửi message demo với telemetry
@@ -200,7 +252,8 @@ const runProducer = async () => {
 
     // Gửi từng message với telemetry
     for (const message of messages) {
-      await sendMessageWithTelemetry(message, message.value.type);
+      const messageData = JSON.parse(message.value);
+      await sendMessageWithTelemetry(message, messageData.type);
     }
 
     console.log(`✅ Đã gửi ${messages.length} demo messages thành công!`);
@@ -211,6 +264,7 @@ const runProducer = async () => {
     console.error('❌ Lỗi trong runProducer:', error);
   } finally {
     span.end();
+    kafkaProducerConnectionStatus.set(0);
     await producer.disconnect();
     console.log('🔌 Producer đã ngắt kết nối');
   }
@@ -222,6 +276,11 @@ const sendSingleMessage = async (messageContent) => {
   const span = tracer.startSpan('producer.sendSingleMessage');
 
   try {
+    console.log('🔌 Đang kết nối tới Kafka...');
+    await producer.connect();
+    kafkaProducerConnectionStatus.set(1);
+    console.log('✅ Đã kết nối tới Kafka thành công!');
+    
     const message = {
       key: `message-${Date.now()}`,
       value: JSON.stringify({
@@ -247,6 +306,9 @@ const sendSingleMessage = async (messageContent) => {
     throw error;
   } finally {
     span.end();
+    kafkaProducerConnectionStatus.set(0);
+    await producer.disconnect();
+    console.log('🔌 Producer đã ngắt kết nối');
   }
 };
 
@@ -260,6 +322,11 @@ const startStreaming = async (intervalMs = 2000) => {
   });
 
   try {
+    console.log('🔌 Đang kết nối tới Kafka...');
+    await producer.connect();
+    kafkaProducerConnectionStatus.set(1);
+    console.log('✅ Đã kết nối tới Kafka thành công!');
+    
     console.log(`🚀 Bắt đầu streaming messages mỗi ${intervalMs}ms...`);
     
     let counter = 1;

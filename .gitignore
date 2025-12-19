@@ -151,3 +151,7 @@ nul
 # Lock files (keep package-lock.json but ignore others if needed)
 # yarn.lock
 # pnpm-lock.yaml
+
+
+# Kafka data directories
+code-python/env/
